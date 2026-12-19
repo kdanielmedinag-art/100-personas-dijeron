@@ -2611,7 +2611,7 @@ var qrcode = function() {
 "use strict";
 /* ============ CONFIGURACIÓN ============ */
 const PIN_MODERADOR = "2026";          // PIN para entrar como moderador
-const RELAY = "https://ntfy.sh";       // canal de respaldo (sin cuenta)
+const RELAY = new URLSearchParams(location.search).get("relay") || "https://ntfy.sh";   // canal de respaldo (sin cuenta)
 const PREFIX = "pd100v2-";
 
 /* Preguntas (6 respuestas, suman 100). Codificadas para que no se lean a simple vista. */
@@ -2732,7 +2732,7 @@ const host = (() => {
   const snap = () => { const d=DATA[S.cat]; return { t:"state", sid:S.sid, v:S.v, cat:S.cat, icon:d.icon, catName:d.cat, q:d.q, pend:S.pend,
       tiles:d.a.map(([a,p],i)=>S.rev[S.cat][i]?{on:1,a,p}:{on:0}), names:S.names, scores:[score(0),score(1)], counts:counts(), strikes:S.strikes[S.cat].slice(), steal:stealOf(S.cat) }; };
   const topic = () => PREFIX+S.room;
-  const url = () => location.origin+location.pathname+"?sala="+S.room;
+  const url = () => location.origin+location.pathname+"?sala="+S.room+(qs.get("relay")?"&relay="+encodeURIComponent(qs.get("relay")):"");
 
   function commit(){
     S.v++; save(); const s=snap();
@@ -2742,12 +2742,17 @@ const host = (() => {
     if(bc) bc.postMessage(msg);
     relay(msg);
   }
+  let relayState="…";
   function relay(msg){
     relayPending=msg; if(relayTimer) return;
-    const wait=Math.max(0,1500-(Date.now()-lastRelay));
+    const wait=Math.max(0,1200-(Date.now()-lastRelay));
     relayTimer=setTimeout(()=>{ relayTimer=null; const m=relayPending; relayPending=null; lastRelay=Date.now();
-      fetch(RELAY+"/"+topic(),{method:"POST",body:m}).catch(()=>{}); },wait);
+      fetch(RELAY+"/"+topic(),{method:"POST",body:m})
+        .then(r=>{ relayState = r.ok ? "✓" : "✗ ("+r.status+")"; diag(); if(!r.ok && r.status===429) setTimeout(()=>relay(m),5000); })
+        .catch(()=>{ relayState="✗ (sin red)"; diag(); setTimeout(()=>{ if(!relayPending) relay(m); },4000); });
+    },wait);
   }
+  function diag(){ let n=0; conns.forEach(x=>{ if(x.conn.open) n++; }); $("mPeople").textContent="Directo: "+n+" conectados · Respaldo: "+relayState; }
 
   function startPeer(){
     setStatus("warn","Conectando…");
@@ -2768,7 +2773,7 @@ const host = (() => {
     });
   }
   function setStatus(k,txt){ $("mDot").className="dot "+k; $("mStatus").textContent=txt; }
-  function updatePeople(){ let n=0; conns.forEach(x=>{ if(x.conn.open) n++; }); $("mPeople").textContent=n+" conectados (directo)"; }
+  function updatePeople(){ diag(); }
 
   function renderPanel(){
     $("mCode").textContent=S.room;
@@ -2848,13 +2853,14 @@ const host = (() => {
 /* ============ PARTICIPANTE ============ */
 const player = (() => {
   let room, peer=null, conn=null, es=null, lastV=-1, sid=null, connected=false, retry=null, bc=null, gotAny=false;
-  function setStatus(k,txt){ $("pDot").className="dot "+k; $("pStatus").textContent=txt; }
+  function setStatus(){ diag(); }
   function onMsg(raw){
     let s; try{ s=typeof raw==="string"?JSON.parse(raw):raw; }catch(e){ return; }
     if(!s || s.t!=="state") return;
     if(sid!==s.sid){ sid=s.sid; lastV=-1; }
     if(s.v<=lastV) return; lastV=s.v;
-    if(!gotAny){ gotAny=true; if(myGroup!==0&&myGroup!==1) show("scrPick"); else show("scrGame"); }
+    if(!gotAny){ gotAny=true; $("pickSub").textContent="Elige tu grupo para ver el juego."; if(myGroup!==0&&myGroup!==1) show("scrPick"); else show("scrGame"); }
+    diag();
     render(s,null);
   }
   function hello(){ if(conn&&conn.open) try{ conn.send(JSON.stringify({t:"hello",group:myGroup})); }catch(e){} }
@@ -2875,12 +2881,40 @@ const player = (() => {
     conn.on("close",lost); conn.on("error",lost);
   }
   function schedule(){ clearTimeout(retry); retry=setTimeout(()=>{ if(!connected) connectPeer(); },3000); }
-  function startRelay(){
+  let lastId=null, relayOk=false, pollBusy=false;
+  const topicUrl = () => RELAY+"/"+PREFIX+room;
+  function applyRelay(m){ if(!m || m.event!=="message" || !m.message) return; lastId=m.id; onMsg(m.message); }
+  function poll(){
+    if(pollBusy) return; pollBusy=true;
+    const since = lastId ? lastId : "12h";
+    return fetch(topicUrl()+"/json?poll=1&since="+encodeURIComponent(since))
+      .then(r=>{ if(!r.ok) throw new Error(r.status); return r.text(); })
+      .then(t=>{ relayOk=true; const lines=t.trim().split("\n").filter(Boolean).map(l=>{ try{ return JSON.parse(l); }catch(e){ return null; } }).filter(Boolean);
+        if(!lastId && lines.length){ applyRelay(lines[lines.length-1]); } else lines.forEach(applyRelay);
+        diag(); })
+      .catch(()=>{ relayOk=false; diag(); })
+      .finally(()=>{ pollBusy=false; });
+  }
+  function openSSE(){
+    try{ if(es) es.close(); }catch(e){}
     try{
-      es=new EventSource(RELAY+"/"+PREFIX+room+"/sse?since=latest");
-      es.onopen=()=>{ if(!connected) setStatus("ok","Conectado (respaldo)"); };
-      es.onmessage=e=>{ try{ const m=JSON.parse(e.data); if(m.event==="message"||m.message) onMsg(m.message); }catch(_){} };
+      es=new EventSource(topicUrl()+"/sse"+(lastId?("?since="+encodeURIComponent(lastId)):""));
+      es.onopen=()=>{ relayOk=true; diag(); };
+      es.onmessage=e=>{ try{ applyRelay(JSON.parse(e.data)); diag(); }catch(_){} };
+      es.onerror=()=>{ diag(); };
     }catch(e){}
+  }
+  function startRelay(){
+    Promise.resolve(poll()).then(openSSE);
+    // si el canal en vivo se cae y no hay conexión directa, consultar cada 4 s
+    setInterval(()=>{ const live = es && es.readyState===1; if(!live && !connected) poll(); if(es && es.readyState===2) openSSE(); },4000);
+  }
+  function diag(){
+    const live = es && es.readyState===1;
+    const ok = connected || live || relayOk;
+    $("pDot").className="dot "+(ok?"ok":"warn");
+    $("pStatus").textContent = (gotAny?"Conectado":"Buscando sala "+room+"…")+" · D:"+(connected?"✓":"✗")+" R:"+(live?"✓":relayOk?"~":"✗");
+    if(!gotAny) $("pickSub").textContent = "Conectando a la sala "+room+"… (D:"+(connected?"✓":"✗")+" R:"+(live?"✓":relayOk?"~":"✗")+")";
   }
   function pick(g){ myGroup=g; LS.set("pd_group",g); ac(); keepAwake(); hello(); show("scrGame"); if(prev) render(Object.assign({},prev,{v:prev.v}),null); }
   function init(r){
