@@ -77,6 +77,11 @@ input:focus{box-shadow:0 0 14px var(--elec)}
 .team.steal{animation:stealGlow .8s ease-in-out infinite alternate}
 .team.steal .tag{display:inline-block;background:var(--gold);color:#081236}
 @keyframes stealGlow{to{box-shadow:0 0 34px var(--gold),inset 0 0 26px rgba(255,201,60,.4);border-color:var(--gold)}}
+.pot{font-size:clamp(12px,2.6vw,16px);letter-spacing:.06em;color:#ffdf8a}
+.pot b{color:#fff;font-size:1.3em;text-shadow:0 0 10px var(--gold)}
+.team.turn .tag{display:inline-block;background:var(--c);color:#081236}
+.team.turn{animation:stealGlow .9s ease-in-out infinite alternate}
+.team.idle .xs{opacity:.35}
 #stealBanner{position:fixed;inset:0;z-index:46;display:none;place-items:center;pointer-events:none}
 #stealBanner.show{display:grid}
 #stealBanner div{font-size:clamp(26px,7vw,70px);text-align:center;padding:16px 26px;border-radius:24px;color:#081236;background:linear-gradient(180deg,#fff2bf,var(--gold) 50%,var(--gold2));border:4px solid #fff;box-shadow:0 0 60px rgba(255,190,40,.9);animation:bannerIn 2.6s ease forwards}
@@ -230,7 +235,8 @@ button.big{padding:16px 10px;font-size:clamp(15px,3.4vw,20px)}
       <div class="team t0" id="team0"><span class="mine hidden">TU GRUPO</span><span class="name">GRUPO 1</span><b>0</b><div class="xs"><i>✖</i><i>✖</i><i>✖</i></div><span class="tag"></span><span class="cnt"></span></div>
       <div class="team t1" id="team1"><span class="mine hidden">TU GRUPO</span><span class="name">GRUPO 2</span><b>0</b><div class="xs"><i>✖</i><i>✖</i><i>✖</i></div><span class="tag"></span><span class="cnt"></span></div>
     </div>
-    <div class="info" style="justify-content:center">
+    <div class="info">
+      <div class="pot" id="pot">BOLSA DE LA RONDA: <b>0</b></div>
       <div class="progress-label" id="progLabel">0 / 6</div>
     </div>
     <div class="progress"><div id="bar"></div></div>
@@ -244,22 +250,19 @@ button.big{padding:16px 10px;font-size:clamp(15px,3.4vw,20px)}
         <button class="gold" id="qrBtn">📱 MOSTRAR QR</button>
       </div>
 
-      <h3>¿A QUÉ GRUPO VAN LOS PUNTOS AL REVELAR?</h3>
-      <div class="grid3">
+      <h3>¿QUIÉN TIENE EL TURNO? (SE QUEDA CON LA BOLSA)</h3>
+      <div class="grid2">
         <button class="g0" id="aw0">GRUPO 1</button>
         <button class="g1" id="aw1">GRUPO 2</button>
-        <button class="ghost" id="aw2">SIN PUNTOS</button>
       </div>
 
       <h3>RESPUESTAS (SOLO TÚ LAS VES)</h3>
       <div class="alist" id="alist"></div>
 
-      <h3>ERRORES (MÁXIMO 3 POR GRUPO)</h3>
+      <h3>ERROR DEL EQUIPO QUE TIENE EL TURNO</h3>
       <div class="grid2">
-        <button class="red big" id="x0">✖ GRUPO 1</button>
-        <button class="red big" id="x1">✖ GRUPO 2</button>
-        <button class="ghost" id="ux0">QUITAR ✖ GRUPO 1</button>
-        <button class="ghost" id="ux1">QUITAR ✖ GRUPO 2</button>
+        <button class="red big" id="xBtn">✖ ERROR</button>
+        <button class="ghost" id="uxBtn">QUITAR UNA ✖</button>
       </div>
       <div class="grid2">
         <button class="gold" id="revealAll">REVELAR RESTO<br>(SIN PUNTOS)</button>
@@ -2698,16 +2701,17 @@ function render(v, hints){
     if(changed){ el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
     el.querySelector(".mine").classList.toggle("hidden", isMod || myGroup!==g);
     el.querySelector(".cnt").textContent = isMod ? (v.counts?v.counts[g]:0)+" conectados" : "";
-    // errores del grupo
-    [...el.querySelectorAll(".xs i")].forEach((x,k)=>x.classList.toggle("on",k<v.strikes[g]));
-    const out=v.strikes[g]>=3, steal=v.steal===g;
-    el.classList.toggle("out",out); el.classList.toggle("steal",steal);
-    el.querySelector(".tag").textContent = out ? "SIN OPORTUNIDADES" : steal ? "¡PUEDE ROBAR!" : "";
-    if(!first && !catChanged && v.strikes[g]>prev.strikes[g]) showStrike();
+    const turn=v.turn===g;
+    [...el.querySelectorAll(".xs i")].forEach((x,k)=>x.classList.toggle("on",turn && k<v.strikes));
+    el.classList.toggle("turn",turn); el.classList.toggle("idle",!turn);
+    el.classList.remove("out","steal");
+    el.querySelector(".tag").textContent = turn ? (v.done?"SE QUEDA LA BOLSA":"TIENE EL TURNO") : "";
   }
   $("pick0").textContent=v.names[0]; $("pick1").textContent=v.names[1];
-  if(!first && !catChanged && v.steal!==-1 && v.steal!==prev.steal){
-    setTimeout(()=>{ $("stealText").innerHTML="¡"+v.names[v.steal]+"<br>PUEDE ROBAR!"; const b=$("stealBanner"); b.classList.remove("show"); void b.offsetWidth; b.classList.add("show"); sfx.suspense(); setTimeout(()=>b.classList.remove("show"),2700); },1000);
+  $("pot").innerHTML="BOLSA DE LA RONDA: <b>"+v.pot+"</b>";
+  if(!first && v.xev>prev.xev) showStrike();
+  if(!first && !catChanged && v.flips>prev.flips && v.turn!==-1){
+    setTimeout(()=>{ $("stealText").innerHTML="¡3 ERRORES!<br>LA BOLSA PASA A<br>"+v.names[v.turn]; const b=$("stealBanner"); b.classList.remove("show"); void b.offsetWidth; b.classList.add("show"); sfx.suspense(); setTimeout(()=>b.classList.remove("show"),2700); },900);
   }
 
   // progreso
@@ -2724,13 +2728,15 @@ const host = (() => {
   let S, peer=null, conns=new Map(), lastRelay=0, relayTimer=null, relayPending=null, bc=null, busy=false;
   const fresh = () => ({ sid:rid(6), room:rid(6), v:0, cat:0, pend:-1,
     rev:DATA.map(()=>Array(6).fill(false)), aw:DATA.map(()=>Array(6).fill(-1)),
-    adj:[0,0], names:["GRUPO 1","GRUPO 2"], strikes:DATA.map(()=>[0,0]), sel:0 });
-  const stealOf = c => { const [a,b]=S.strikes[c]; return a>=3&&b<3 ? 1 : b>=3&&a<3 ? 0 : -1; };
+    adj:[0,0], names:["GRUPO 1","GRUPO 2"], strikes:DATA.map(()=>0), turn:DATA.map(()=>-1), flips:DATA.map(()=>0), xev:0, mode:3 });
+  // bolsa = puntos de las respuestas reveladas que cuentan (aw=1) en la ronda c
+  const pot = c => DATA[c].a.reduce((t,[,p],i)=>t+(S.aw[c][i]===1?p:0),0);
+  const done = c => S.rev[c].every(Boolean);
   const save = () => LS.set("pd_host", S);
-  const score = g => S.adj[g] + DATA.reduce((s,d,c)=>s+d.a.reduce((t,[,p],i)=>t+(S.aw[c][i]===g?p:0),0),0);
+  const score = g => S.adj[g] + DATA.reduce((t,d,c)=>t+(S.turn[c]===g?pot(c):0),0);
   const counts = () => { const c=[0,0]; conns.forEach(x=>{ if(x.group===0||x.group===1) c[x.group]++; }); return c; };
   const snap = () => { const d=DATA[S.cat]; return { t:"state", sid:S.sid, v:S.v, cat:S.cat, icon:d.icon, catName:d.cat, q:d.q, pend:S.pend,
-      tiles:d.a.map(([a,p],i)=>S.rev[S.cat][i]?{on:1,a,p}:{on:0}), names:S.names, scores:[score(0),score(1)], counts:counts(), strikes:S.strikes[S.cat].slice(), steal:stealOf(S.cat) }; };
+      tiles:d.a.map(([a,p],i)=>S.rev[S.cat][i]?{on:1,a,p}:{on:0}), names:S.names, scores:[score(0),score(1)], counts:counts(), strikes:S.strikes[S.cat], turn:S.turn[S.cat], pot:pot(S.cat), flips:S.flips[S.cat], xev:S.xev, done:done(S.cat) }; };
   const topic = () => PREFIX+S.room;
   const url = () => location.origin+location.pathname+"?sala="+S.room+(qs.get("relay")?"&relay="+encodeURIComponent(qs.get("relay")):"");
 
@@ -2777,11 +2783,9 @@ const host = (() => {
 
   function renderPanel(){
     $("mCode").textContent=S.room;
-    for(let g=0;g<3;g++) $("aw"+g).classList.toggle("sel",S.sel===g);
-    $("aw0").textContent=S.names[0]; $("aw1").textContent=S.names[1];
-    for(let g=0;g<2;g++){ const n=S.strikes[S.cat][g];
-      $("x"+g).textContent="✖ "+S.names[g]+" ("+n+"/3)"; $("x"+g).classList.toggle("off",n>=3);
-      $("ux"+g).textContent="QUITAR ✖ "+S.names[g]; }
+    for(let g=0;g<2;g++){ $("aw"+g).classList.toggle("sel",S.turn[S.cat]===g); $("aw"+g).textContent=S.names[g]; }
+    const tn=S.turn[S.cat];
+    $("xBtn").textContent = tn===-1 ? "✖ ERROR (elige turno)" : "✖ ERROR "+S.names[tn]+" ("+S.strikes[S.cat]+"/3)";
     ["name0","name1"].forEach((id,g)=>{ if(document.activeElement!==$(id)) $(id).value=S.names[g]; });
     [...$("tabs").children].forEach((b,i)=>b.classList.toggle("gold",i===S.cat));
     const L=$("alist"); L.innerHTML="";
@@ -2790,10 +2794,11 @@ const host = (() => {
       const w=S.aw[S.cat][i];
       r.innerHTML=`<span class="n">${i+1}</span><span>${a}</span><span class="p">${p}</span>`;
       const b=document.createElement("button");
-      b.className = w===0?"g0":w===1?"g1":"ghost";
-      b.textContent = w===-1 ? (S.rev[S.cat][i]?"SIN PUNTOS":"OCULTA") : S.names[w];
-      b.title="Toca para cambiar a qué grupo van estos puntos";
-      b.onclick=()=>{ S.aw[S.cat][i] = w===-1?0 : w===0?1 : -1; commit(); };
+      const rv=S.rev[S.cat][i];
+      b.className = !rv ? "ghost" : w===1 ? "gold" : "ghost";
+      b.textContent = !rv ? "OCULTA" : w===1 ? "EN BOLSA" : "SIN PUNTOS";
+      b.title="Toca para sumar o quitar estos puntos de la bolsa";
+      b.onclick=()=>{ if(!rv) return toggle(i); S.aw[S.cat][i] = w===1?-1:1; commit(); };
       r.appendChild(b); L.appendChild(r);
     });
   }
@@ -2803,32 +2808,33 @@ const host = (() => {
     if(busy) return;
     const c=S.cat;
     if(S.rev[c][i]){ S.rev[c][i]=false; commit(); return; }
+    if(S.turn[c]===-1) return toast("Primero elige qué grupo tiene el turno");
     busy=true; S.pend=i; commit();
     setTimeout(()=>{ busy=false; if(S.cat!==c){ S.pend=-1; commit(); return; }
       S.pend=-1; S.rev[c][i]=true;
-      if(S.aw[c][i]===-1 && S.sel<2) S.aw[c][i]=S.sel;
+      if(S.aw[c][i]===-1) S.aw[c][i]=1;
       commit(); },750);
   }
 
   function init(){
     isMod=true; document.body.classList.add("is-mod");
-    S=LS.get("pd_host",null); if(!S || !S.rev || S.rev.length!==DATA.length || !Array.isArray(S.strikes[0])) S=fresh(); S.pend=-1;
+    S=LS.get("pd_host",null); if(!S || !S.rev || S.rev.length!==DATA.length || S.mode!==3) S=fresh(); S.pend=-1;
     $("mod").classList.remove("hidden"); $("partBar").classList.add("hidden");
     show("scrGame");
     DATA.forEach((d,i)=>{ const b=document.createElement("button"); b.textContent=d.icon+" "+d.cat; b.onclick=()=>go(i); $("tabs").appendChild(b); });
-    for(let g=0;g<3;g++) $("aw"+g).onclick=()=>{ S.sel=g; save(); renderPanel(); };
+    for(let g=0;g<2;g++) $("aw"+g).onclick=()=>{ if(S.turn[S.cat]===g) return; if(S.turn[S.cat]!==-1 && pot(S.cat)>0 && !confirm("¿Pasar el turno y la bolsa de "+pot(S.cat)+" puntos a "+S.names[g]+"?")) return; S.turn[S.cat]=g; S.strikes[S.cat]=0; commit(); };
     ["name0","name1"].forEach((id,g)=>{ $(id).addEventListener("input",()=>{ S.names[g]=($(id).value.trim()||("GRUPO "+(g+1))).toUpperCase(); clearTimeout($(id)._t); $(id)._t=setTimeout(commit,500); }); });
     document.querySelectorAll("[data-adj]").forEach(b=>b.onclick=()=>{ const [g,d]=b.dataset.adj.split(",").map(Number); S.adj[g]+=d; commit(); });
     document.querySelectorAll("[data-set]").forEach(b=>b.onclick=()=>{ const g=+b.dataset.set; const v=prompt("Puntos exactos para "+S.names[g]+":", score(g)); if(v===null) return; const n=parseInt(v,10); if(isNaN(n)) return; S.adj[g]+=n-score(g); commit(); });
-    [0,1].forEach(g=>{
-      $("x"+g).onclick=()=>{ ac(); const st=S.strikes[S.cat]; if(st[g]>=3) return toast(S.names[g]+" ya tiene 3 ✖");
-        st[g]++; const s=stealOf(S.cat); if(s!==-1) S.sel=s; commit(); };
-      $("ux"+g).onclick=()=>{ const st=S.strikes[S.cat]; if(st[g]>0){ st[g]--; commit(); } };
-    });
+    $("xBtn").onclick=()=>{ ac(); const c=S.cat; if(S.turn[c]===-1) return toast("Primero elige qué grupo tiene el turno"); if(done(c)) return toast("La ronda ya terminó");
+      S.xev++; S.strikes[c]++;
+      if(S.strikes[c]>=3){ S.turn[c]=1-S.turn[c]; S.strikes[c]=0; S.flips[c]++; }
+      commit(); };
+    $("uxBtn").onclick=()=>{ if(S.strikes[S.cat]>0){ S.strikes[S.cat]--; commit(); } };
     $("revealAll").onclick=()=>{ ac(); const c=S.cat; let k=0; S.rev[c].forEach((on,i)=>{ if(!on) setTimeout(()=>{ if(S.cat===c){ S.rev[c][i]=true; commit(); } },(k++)*350); }); };
     $("hideAll").onclick=()=>{ S.rev[S.cat].fill(false); S.pend=-1; commit(); };
-    $("resetRound").onclick=()=>{ if(!confirm("¿Reiniciar esta ronda? Se ocultan las respuestas, se quitan sus puntos y las ✖.")) return; S.rev[S.cat].fill(false); S.aw[S.cat].fill(-1); S.strikes[S.cat]=[0,0]; commit(); };
-    $("resetScore").onclick=()=>{ if(!confirm("¿Poner los puntos de ambos grupos en 0?")) return; S.aw.forEach(r=>r.fill(-1)); S.adj=[0,0]; commit(); };
+    $("resetRound").onclick=()=>{ if(!confirm("¿Reiniciar esta ronda? Se ocultan las respuestas, se quitan sus puntos y las ✖.")) return; S.rev[S.cat].fill(false); S.aw[S.cat].fill(-1); S.strikes[S.cat]=0; S.turn[S.cat]=-1; S.flips[S.cat]=0; commit(); };
+    $("resetScore").onclick=()=>{ if(!confirm("¿Poner los puntos de ambos grupos en 0? (Borra las bolsas de todas las rondas)")) return; S.aw.forEach(r=>r.fill(-1)); S.adj=[0,0]; commit(); };
     $("newRoom").onclick=()=>{ if(!confirm("¿Crear una sala nueva? Se borra todo y habrá que escanear otro QR.")) return; try{ peer&&peer.destroy(); }catch(e){} LS.set("pd_host",null); location.reload(); };
     $("prev").onclick=()=>go(S.cat-1); $("next").onclick=()=>go(S.cat+1);
     $("mSound").onclick=()=>setSound(!soundOn);
